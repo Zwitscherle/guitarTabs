@@ -191,38 +191,34 @@ void _drawTuplets(
 void drawConnections(
   NotationInk ink,
   Iterable<NoteConnection> links,
-  int measure,
-  Beat first,
-  Beat? afterLast,
-  double Function(Beat) xAt,
+  double? Function(ScorePosition) xAt,
   double Function(int) stringY,
   double left,
   double right, {
   double scale = 1,
+  double Function(TabEvent)? fretInset,
 }) {
   for (final link in links) {
     final from = link.from;
     final to = link.to;
-    final fromVisible =
-        from.measure == measure &&
-        !(from.event.start < first) &&
-        (afterLast == null || from.event.start < afterLast);
-    final toVisible =
-        to.measure == measure &&
-        !(to.event.start < first) &&
-        (afterLast == null || to.event.start < afterLast);
+    final fromX = xAt(from);
+    final toX = xAt(to);
+    final fromVisible = fromX != null;
+    final toVisible = toX != null;
     if (!fromVisible && !toVisible) continue;
     final start = fromVisible
-        ? xAt(from.event.start) + 10 * scale
-        : left + 1 * scale;
+        ? fromX + (fretInset?.call(from.event) ?? 10 * scale)
+        : left + scale;
     final end = toVisible
-        ? xAt(to.event.start) - 10 * scale
-        : right - 1 * scale;
+        ? toX - (fretInset?.call(to.event) ?? 10 * scale)
+        : right - scale;
     if (end <= start) continue;
     final y = stringY(from.event.string!);
     if (link.kind == ConnectionKind.slide) {
       final slope = from.event.fret < to.event.fret ? -1 : 1;
-      ink.line(start, y - slope * 4 * scale, end, y + slope * 4 * scale, scale);
+      final startY = fromVisible ? y - slope * 4 * scale : y;
+      final endY = toVisible ? y + slope * 4 * scale : y;
+      ink.line(start, startY, end, endY, scale);
       if (toVisible) {
         ink.line(
           end - 4 * scale,

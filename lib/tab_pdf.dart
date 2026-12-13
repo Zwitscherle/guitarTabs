@@ -10,14 +10,18 @@ import 'song.dart';
 
 const _margin = 12 * PdfPageFormat.mm;
 const _labelWidth = 34.0;
+const _systemInset = 8.0;
 const _headerHeight = 17.0;
-const _stringHeight = 15.0;
+const _stringHeight = 30.0;
 const _staffBottom = _headerHeight + 6 * _stringHeight;
 const _rhythmScale = .8;
 const _techniqueHeight = 12.0;
+const _minSlotWidth = 28.0;
 const _fretSize = 11.0;
+const _fretPadding = 2.0;
+const _countSize = 8.0;
 final _pageWidth = PdfPageFormat.a4.width - 2 * _margin;
-final _lineWidth = _pageWidth - _labelWidth;
+final _lineWidth = _pageWidth - _labelWidth - 2 * _systemInset;
 
 typedef _Slot = ({Beat position, double width});
 typedef _MeasurePart = ({
@@ -44,8 +48,11 @@ Future<Uint8List> buildTabPdf(
         await rootBundle.load('assets/fonts/NotoMusic-Regular.ttf'),
   );
   final notation = ScoreNotation(song);
-  final lines = _lines(song, notation, showCounts).toList();
   final document = pw.Document(title: song.title);
+  final context = pw.Context(document: document.document);
+  final base = font.getFont(context);
+  final musicFace = music.getFont(context);
+  final lines = _lines(song, notation, base).toList();
   document.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -81,15 +88,9 @@ Future<Uint8List> buildTabPdf(
           style: const pw.TextStyle(fontSize: 9),
         ),
       ),
-      build: (context) => [
+      build: (_) => [
         for (final line in lines)
-          _drawSystem(
-            song,
-            line,
-            font.getFont(context),
-            music.getFont(context),
-            showCounts,
-          ),
+          _drawSystem(song, line, base, musicFace, showCounts),
       ],
     ),
   );
@@ -99,34 +100,44 @@ Future<Uint8List> buildTabPdf(
 Iterable<List<_MeasurePart>> _lines(
   Song song,
   ScoreNotation notation,
-  bool showCounts,
+  PdfFont font,
 ) sync* {
   var line = <_MeasurePart>[];
   var used = 0.0;
   for (final (index, measure) in song.measures.indexed) {
     final marks = notation.measure(index);
-    final counts = showCounts
-        ? measureCounts(song, measure)
-        : const <Beat, String>{};
-    final positions = <Beat>{
-      for (var beat = 0; beat < song.beats; beat++) Beat(beat, song.unit),
-      for (final event in measure.events) event.start,
-      ...counts.keys,
-    }.toList()..sort();
-    final stringLabels = <Beat, int>{};
-    for (final sign in marks.signs) {
-      final length = sign.strings?.length ?? 0;
-      stringLabels[sign.position] = math.max(
-        length,
-        stringLabels[sign.position] ?? 0,
-      );
+    // Both exports use the same anchors and system breaks.
+    final counts = measureCounts(song, measure);
+    final widths = <Beat, double>{};
+    void fit(Beat position, String text, double size) {
+      final width = font.stringMetrics(text).width * size + 8;
+      widths[position] = math.max(width, widths[position] ?? _minSlotWidth);
     }
+
+    for (final MapEntry(key: position, value: count) in counts.entries) {
+      fit(position, count, _countSize);
+    }
+    for (final sign in marks.signs) {
+      widths.putIfAbsent(sign.position, () => _minSlotWidth);
+      if (sign.strings case final strings?) {
+        fit(sign.position, strings, 7 * _rhythmScale);
+      }
+      for (final event in sign.notes) {
+        if (event.string != null) {
+          fit(sign.position, event.fretLabel, _fretSize);
+        }
+      }
+    }
+    for (final MapEntry(key: position, value: labels)
+        in marks.techniques.entries) {
+      for (final label in labels) {
+        fit(position, _markText(label), _markSize(label));
+      }
+    }
+    final positions = widths.keys.toList()..sort();
     final slots = [
       for (final position in positions)
-        (
-          position: position,
-          width: _slotWidth(position, marks.techniques, stringLabels),
-        ),
+        (position: position, width: widths[position]!),
     ];
     final wholeWidth = slots.fold(0.0, (total, slot) => total + slot.width);
     if (line.isNotEmpty && used + wholeWidth > _lineWidth) {
@@ -162,23 +173,10 @@ Iterable<List<_MeasurePart>> _lines(
   if (line.isNotEmpty) yield line;
 }
 
-double _slotWidth(
-  Beat position,
-  Map<Beat, List<TechniqueLabel>> marks,
-  Map<Beat, int> labels,
-) {
-  final width = (marks[position] ?? const <TechniqueLabel>[]).fold<double>(
-    29,
-    (width, mark) => math.max(width, _markText(mark).length * 5 + 8),
-  );
-  return math.min(
-    _lineWidth,
-    math.max(width, (labels[position] ?? 0) * 4.5 + 8),
-  );
-}
-
 String _markText(TechniqueLabel mark) =>
     mark.strings == null ? mark.text : '${mark.text} · ${mark.strings}';
+
+double _markSize(TechniqueLabel mark) => mark.text == 'p.m.' ? 7.5 : 8.5;
 
 pw.Widget _drawSystem(
   Song song,
@@ -206,8 +204,17 @@ pw.Widget _drawSystem(
   final rhythmHeight = voices * 43 * _rhythmScale;
   final techniqueTop = _staffBottom + rhythmHeight;
   final countY = techniqueTop + rows * _techniqueHeight + 8;
-  final height = countY + (showCounts ? 11 : 0);
-  final staffWidth = parts.fold(0.0, (total, part) => total + part.width);
+  final height = countY + 11;
+  final anchors = <(int, Beat), double>{};
+  var right = _labelWidth + _systemInset;
+  for (final part in parts) {
+    for (final slot in part.slots) {
+      anchors[(part.index, slot.position)] = right + slot.width / 2;
+      right += slot.width;
+    }
+  }
+  right += _systemInset;
+  final connections = parts.expand((part) => part.notation.connections).toSet();
 
   return pw.Padding(
     padding: const pw.EdgeInsets.only(bottom: 10),
@@ -220,30 +227,25 @@ pw.Widget _drawSystem(
         for (var string = 5; string >= 0; string--) {
           final y = stringY(string);
           ink.label(pitchName(song.tuning[string]), _labelWidth / 2, y, 8);
-          ink.line(_labelWidth, y, _labelWidth + staffWidth, y, .45);
+          ink.line(_labelWidth, y, right, y, .45);
         }
-        var x = _labelWidth;
-        for (final part in parts) {
+        var x = _labelWidth + _systemInset;
+        for (final (index, part) in parts.indexed) {
           final first = part.slots.first.position;
           final continuation = first != Beat.zero;
           final end = x + part.width;
-          final anchors = <Beat, double>{};
-          var columnX = x;
-          for (final slot in part.slots) {
-            anchors[slot.position] = columnX + slot.width / 2;
-            columnX += slot.width;
-          }
-          double xAt(Beat position) => anchors[position]!;
+          double xAt(Beat position) => anchors[(part.index, position)]!;
           ink.label(
             continuation ? '↪ ${part.index + 1}' : '${part.index + 1}',
             x + 12,
             8,
             8,
           );
-          ink.line(x, stringY(5), x, stringY(0), .5);
+          final barX = index == 0 ? _labelWidth : x;
+          ink.line(barX, stringY(5), barX, stringY(0), .5);
 
           final signs = part.notation.signs
-              .where((sign) => anchors.containsKey(sign.position))
+              .where((sign) => inPart(part, sign.position))
               .toList();
           for (final sign in signs) {
             for (final event in sign.notes) {
@@ -260,18 +262,6 @@ pw.Widget _drawSystem(
             _staffBottom,
             scale: _rhythmScale,
           );
-          drawConnections(
-            ink,
-            part.notation.connections,
-            part.index,
-            first,
-            part.afterLast,
-            xAt,
-            stringY,
-            x,
-            end,
-            scale: .82,
-          );
           for (final slot in part.slots) {
             final position = slot.position;
             for (final (row, mark)
@@ -282,17 +272,27 @@ pw.Widget _drawSystem(
                 _markText(mark),
                 xAt(position),
                 techniqueTop + 6 + row * _techniqueHeight,
-                mark.text == 'p.m.' ? 7.5 : 8.5,
+                _markSize(mark),
               );
             }
-            if (part.counts[position] case final count?) {
-              ink.label(count, xAt(position), countY, 8);
+            if (part.counts[position] case final count? when showCounts) {
+              ink.label(count, xAt(position), countY, _countSize);
             }
           }
           if (part.afterLast != null) ink.label('→', end - 8, 8, 8);
           x = end;
         }
-        ink.line(x, stringY(5), x, stringY(0), .7);
+        ink.line(right, stringY(5), right, stringY(0), .7);
+        drawConnections(
+          ink,
+          connections,
+          (note) => anchors[(note.measure, note.event.start)],
+          stringY,
+          _labelWidth,
+          right,
+          scale: .82,
+          fretInset: (event) => ink.fretWidth(event.fretLabel) / 2 + 1,
+        );
       },
     ),
   );
@@ -356,13 +356,16 @@ class _PdfInk implements NotationInk {
   }
 
   void fret(String value, double x, double y) {
-    final width = base.stringMetrics(value).width * _fretSize + 4;
+    final width = fretWidth(value);
     canvas
       ..setColor(PdfColors.white)
       ..drawRect(x - width / 2, _y(y) - 6, width, 12)
       ..fillPath();
     label(value, x, y, _fretSize);
   }
+
+  double fretWidth(String value) =>
+      base.stringMetrics(value).width * _fretSize + 2 * _fretPadding;
 
   @override
   void label(

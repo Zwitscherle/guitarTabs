@@ -25,13 +25,20 @@
 
 ## 5. PDF
 
-- [ ] 5.1 Das gemeinsame Notenbild mit Rhythmus-, Pausen- und Technikzeichen als Vektor ausgeben. Eine Fixture wie die Vorlage mit Balken, gemischten Dauern und `p.m.` rendern und auf Ausrichtung und fehlende Positionsbrüche prüfen.
-- [ ] 5.2 Den separaten Export-Schalter für Zählzeiten anbinden und dokumentieren. Zwei PDFs mit unterschiedlicher Auswahl vergleichen und nachweisen, dass Editor-Einstellung, Rhythmus, Titel und Originaltempo korrekt bleiben.
-- [ ] 5.3 Umbrüche mit Fortsetzungsbögen setzen und ein dichtes A4-Test-PDF mit eingeschalteten Zählzeiten rasterisieren. Akkorde, beide Bogenenden, mindestens 11 pt große Bundnummern und mindestens 10 mm Seitenrand prüfen.
+- [x] 5.1 Das gemeinsame Notenbild mit Rhythmus-, Pausen- und Technikzeichen als Vektor ausgeben. Eine Fixture wie die Vorlage mit Balken, gemischten Dauern und `p.m.` rendern und auf Ausrichtung und fehlende Positionsbrüche prüfen.
+- [x] 5.2 Den separaten Export-Schalter für Zählzeiten anbinden und dokumentieren. Zwei PDFs mit unterschiedlicher Auswahl vergleichen und nachweisen, dass Editor-Einstellung, Rhythmus, Titel und Originaltempo korrekt bleiben.
+- [x] 5.3 Umbrüche mit Fortsetzungsbögen setzen und ein dichtes A4-Test-PDF mit eingeschalteten Zählzeiten rasterisieren. Akkorde, beide Bogenenden, mindestens 11 pt große Bundnummern und mindestens 10 mm Seitenrand prüfen.
 
 ## 6. Integration
 
 - [ ] 6.1 Auf Android und Linux einen Song im neuen Format anlegen, speichern und erneut öffnen. Den Song umbenennen, mit Haltebogen und Techniken bearbeiten, speichern, abspielen und mit beiden Zählzeitoptionen exportieren. Die App-Abläufe auf beiden Plattformen und die Ergebnisse von `flutter analyze` und `flutter test` festhalten.
+
+## Prüfergebnisse
+
+- Beide PDF-Varianten des Prüfstücks haben acht A4-Seiten mit identischer Notengeometrie, Titel und Originaltempo (120 BPM). Beim Rasterisieren mit 144 dpi wurden sieben vollständige Akkordspalten, 453 Bundnummern in 11 pt, mindestens 12 mm Seitenrand und beide Bogenenden an sechs Seitenwechseln geprüft.
+- Flutter 3.47.4 mit dem vorhandenen Lockfile: `flutter analyze` meldete keine Befunde. Alle 28 Tests mit `flutter test` bestanden.
+- Linux: Alle drei regulären nativen Integrationstests bestanden. Beim Notationsablauf wurden zwei Noten eingegeben, der Song gespeichert und erneut geöffnet, umbenannt, mit Haltebogen und Techniken bearbeitet, wieder gespeichert, abgespielt und mit beiden Zählzeitoptionen in lokale Dateien exportiert. Der Test verwendete einen virtuellen Audioausgang und ein Test-Dateiziel.
+- Android: Der Integrationslauf steht aus. In der Testumgebung war nur Linux als Flutter-Ziel verfügbar.
 
 ## Workflow follow-up
 
