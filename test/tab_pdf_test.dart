@@ -137,6 +137,45 @@ final _connection = RegExp(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('Printed line limit, fret size, margins and staff height', () async {
+    var s = Song(
+      id: 'g',
+      title: 'G',
+      measures: List.generate(8, (_) => Measure()),
+    );
+    for (int i = 0; i < 8; i++) {
+      s = s.put(
+        i,
+        tabEvent(Beat.zero, const Rhythm.standard(4), string: 1, fret: 2),
+      );
+    }
+    final staff = RegExp(r'0\.45 w 34 ([\d.]+) m ([\d.]+) ');
+    for (final scale in TabScale.values) {
+      for (final limit in [2, 4]) {
+        final pages = pageStreams(
+          await buildTabPdf(s, scale: scale, measuresPerLine: limit),
+        );
+        final content = pages.join(' ');
+        final lines = staff.allMatches(content).toList();
+        final systems = scale == TabScale.original && limit == 4
+            ? 3
+            : 8 ~/ limit;
+        expect(lines, hasLength(6 * systems));
+        expect(
+          double.parse(lines.first[1]!) - double.parse(lines[5][1]!),
+          closeTo(150 * scale.factor, .01),
+        );
+        expect(lines.every((l) => double.parse(l[2]!) <= 528), isTrue);
+        expect(content, contains('34.01575 '));
+        expect(
+          RegExp(r' 11 Tf ').allMatches(content).length,
+          8 + 4 * pages.length,
+        );
+      }
+    }
+    await expectLater(buildTabPdf(s, measuresPerLine: 0), throwsArgumentError);
+  });
+
   test('Dense tabs export as vector A4 pages in both count modes', () async {
     final song = printFixture();
     final font = ByteData.sublistView(
@@ -174,6 +213,14 @@ void main() {
         greaterThan(_text.allMatches(plainPages[index]).length),
       );
     }
+    const preview = String.fromEnvironment('TAB_PDF_DIR');
+    if (preview.isNotEmpty) {
+      for (final scale in TabScale.values) {
+        await File(
+          '$preview/${scale.name}.pdf',
+        ).writeAsBytes(await buildTabPdf(song, scale: scale, showCounts: true));
+      }
+    }
     if (Platform.environment['RIFFBOOK_TEST_EXPORT_DIR'] case final path?) {
       await File('$path/riffbook-counted.pdf').writeAsBytes(counted);
       await File('$path/riffbook-plain.pdf').writeAsBytes(plain);
@@ -189,7 +236,9 @@ void main() {
           .put(0, tabEvent(Beat.zero, quarter, string: 3, fret: 12))
           .put(1, tabEvent(Beat.zero, quarter, string: 3, fret: 12));
       final tied = song.toggleTie(1, song.measures[1].events.single);
-      final page = pageStreams(await buildTabPdf(tied)).single;
+      final page = pageStreams(
+        await buildTabPdf(tied, scale: TabScale.original),
+      ).single;
       final arc = _connection.allMatches(page).single;
       expect(arc[1], arc[2]);
     },

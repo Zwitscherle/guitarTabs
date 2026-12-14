@@ -64,12 +64,21 @@ void main() {
             ),
           ),
         );
+    song = song.setMeasureGrid(0, 8).setMeasureGrid(1, 16).addMeasure(1);
     song = song.toggleTie(1, song.measures[1].events.single);
     expect(song.measures[1].events.single.links.tie, isNotNull);
     await storage.save(song);
     await storage.close();
     expect(encodeSong(await storage.open('test')), encodeSong(song));
 
+    final reopened = (await storage.open('test')).copy(grid: 4);
+    expect(reopened.measures.map((m) => m.grid), [8, 16, null]);
+    expect(reopened.steps(reopened.measures.first, 0), 5);
+    await storage.save(reopened.setMeasureGrid(0, null).divide(0, 0, null));
+    await storage.close();
+    final reset = await storage.open('test');
+    expect(reset.grid, 4);
+    expect(reset.steps(reset.measures.first, 0), 1);
     final db = await databaseFactoryFfi.openDatabase(path);
     await db.execute(
       "CREATE TRIGGER reject_song BEFORE INSERT ON songs "

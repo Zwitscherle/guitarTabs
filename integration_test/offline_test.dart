@@ -189,10 +189,23 @@ void main() {
       await putNote();
       await tapVisible(find.byTooltip('Takt einfügen'));
       expect(find.text('Takt 2 / 2'), findsOneWidget);
+      await tapVisible(find.byTooltip('Taktraster'));
+      await tapVisible(find.widgetWithText(CheckedPopupMenuItem<int>, '1/16'));
+      await tapVisible(find.text('Schlag teilen'));
+      await tapVisible(find.text('Triole'));
+      await tapVisible(find.text('Teilung ×3'));
+      await tapVisible(find.text('Raster übernehmen'));
+      await tapVisible(find.byTooltip('Taktraster'));
+      await tapVisible(find.text('Songraster übernehmen'));
+      await tapVisible(find.byTooltip('Taktraster'));
+      await tapVisible(find.widgetWithText(CheckedPopupMenuItem<int>, '1/16'));
+      await tapVisible(find.text('Teilungsschritt'));
+      await tapVisible(find.text('Viertelnote').last);
       await putNote();
       await tapVisible(find.byTooltip('Song speichern'));
       await repository.close();
       final created = await repository.open(draft.id);
+      expect(created.measures.last.grid, 16);
       expect(
         [
           for (final measure in created.measures)
@@ -231,6 +244,8 @@ void main() {
       expect(tester.widget<TabGrid>(find.byType(TabGrid)).showCounts, isTrue);
       final transport = tester.widget<TabGrid>(find.byType(TabGrid)).playback;
       transport.setSpeed(25);
+      await tester.ensureVisible(find.byTooltip('Tab abspielen'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Tab abspielen'));
       final waiting = Stopwatch()..start();
       while (transport.loading &&
@@ -257,6 +272,13 @@ void main() {
 
       await tapVisible(find.byTooltip('PDF speichern'));
       expect(tester.widget<SwitchListTile>(pdfCounts).value, isTrue);
+      await tapVisible(find.text('75 %'));
+      await tapVisible(find.text('60 %').last);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Max. Takte pro Zeile'),
+        '1',
+      );
+      await tester.pumpAndSettle();
       await tapVisible(pdfCounts);
       await tapVisible(find.text('Weiter'));
       expect(exports, hasLength(2));

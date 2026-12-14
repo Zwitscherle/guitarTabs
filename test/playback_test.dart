@@ -6,6 +6,23 @@ import 'package:riffbook/playback.dart';
 import 'package:riffbook/song.dart';
 
 void main() {
+  test('Grid changes preserve rendered onset and duration', () {
+    final s = Song(
+      id: 'g',
+      title: 'G',
+      grid: 64,
+    ).put(0, tabEvent(Beat(1, 64), const Rhythm.standard(64), string: 0));
+    final samples = {40: Int16List.fromList(List.filled(5000, 1000))};
+    final a = GuitarMixer(s, samples).render(5000, 100);
+    expect(a.any((v) => v != 0), isTrue);
+    expect(
+      GuitarMixer(
+        s.copy(grid: 4).setMeasureGrid(0, 1),
+        samples,
+      ).render(5000, 100),
+      a,
+    );
+  });
   test('Tempo changes share a continuous score clock without restarting a held tone', () {
     final song = Song(
       id: 'tempo',

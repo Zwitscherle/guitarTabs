@@ -12,7 +12,7 @@ final class RhythmGlyph {
   final int? subdivision;
 
   int get flags => (denominator.bitLength - 3).clamp(0, 6);
-  bool get hollow => denominator <= 2;
+  double get stemLength => denominator == 2 ? 10 : 19;
   bool get stem => denominator > 1;
   int? get tuplet {
     final parts = subdivision;
@@ -210,6 +210,7 @@ List<String> _countSyllables(int steps) => switch (steps) {
 String? countAt(Song song, Measure measure, Beat position) {
   final beat = song.beatIndex(position);
   if (beat >= song.beats) return null;
+  if (song.steps(measure, beat) == 0) return null;
   if (song.beats == 6 && song.unit == 8) {
     if (position != Beat(beat, 8)) return null;
     return switch (beat % 3) {
@@ -219,7 +220,7 @@ String? countAt(Song song, Measure measure, Beat position) {
     };
   }
   if (position == Beat(beat, song.unit)) return '${beat + 1}';
-  final steps = measure.division(beat);
+  final steps = song.steps(measure, beat);
   final labels = _countSyllables(steps);
   if (labels.isEmpty) return null;
   final scaled = position.n * song.unit * steps;
@@ -232,7 +233,7 @@ String? countAt(Song song, Measure measure, Beat position) {
 Map<Beat, String> measureCounts(Song song, Measure measure) {
   final result = <Beat, String>{};
   for (var beat = 0; beat < song.beats; beat++) {
-    final divisions = measure.division(beat);
+    final divisions = song.steps(measure, beat);
     final steps = divisions >= 2 && divisions <= 4 ? divisions : 1;
     for (var step = 0; step < steps; step++) {
       final position = Beat(beat * steps + step, song.unit * steps);

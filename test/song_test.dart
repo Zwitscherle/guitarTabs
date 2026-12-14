@@ -2,6 +2,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:riffbook/song.dart';
 
 void main() {
+  test('Measure-relative positions include exceptions and old notes', () {
+    final s = Song(id: 'g', title: 'G');
+    List<Beat> points(Song song) {
+      final grid = TimeGrid(song, song.measures.first);
+      return List.generate(grid.length, grid.at);
+    }
+
+    for (final n in gridValues) {
+      expect(points(s.copy(grid: n)), List.generate(n, (i) => Beat(i, n)));
+    }
+    expect(points(s.copy(beats: 3)), hasLength(6));
+    expect(points(s.copy(beats: 6, unit: 8)), hasLength(6));
+    expect(points(s.copy(beats: 6, unit: 8, grid: 2)), [Beat.zero, Beat(1, 2)]);
+    final mixed = s
+        .copy(grid: 1)
+        .divide(0, 1, 3)
+        .divide(0, 2, 5)
+        .put(0, tabEvent(Beat(49, 64), const Rhythm.standard(64)));
+    expect(points(mixed), [
+      Beat.zero,
+      Beat(1, 4),
+      Beat(1, 3),
+      Beat(5, 12),
+      for (int i = 10; i < 15; i++) Beat(i, 20),
+      Beat(49, 64),
+    ]);
+    expect(points(mixed.divide(0, 1, null)), hasLength(7));
+  });
+  test('Grid validation, inheritance and structural edits', () {
+    final s = Song(id: 'g', title: 'G');
+    expect(s.grid, 8);
+    for (final n in [1, 2, 4, 8, 16, 32, 64]) {
+      final a = s.copy(grid: n).setMeasureGrid(0, n).addMeasure(0);
+      expect(a.measures.last.grid, isNull);
+      expect(a.removeMeasure(1).measures.first.grid, n);
+      expect(a.setMeasureGrid(0, null).measures.first.grid, isNull);
+    }
+    for (final n in [0, 3, 128]) {
+      expect(() => s.copy(grid: n), throwsFormatException);
+      expect(() => s.setMeasureGrid(0, n), throwsFormatException);
+    }
+  });
   test('Mixed triplet, quintuplet, dotted note and rest fill 4/4 exactly', () {
     var song = Song(
       id: 'mixed',
@@ -28,7 +70,10 @@ void main() {
     expect(events[8].start, Beat(1, 2));
     expect(events.last.start + events.last.rhythm.duration, Beat(1, 1));
     expect(const Rhythm.step(4, 7).duration, Beat(1, 28));
-    expect(song.measures.single.points(4, 4), contains(Beat(9, 20)));
+    expect(
+      List.generate(12, TimeGrid(song, song.measures.single).at),
+      contains(Beat(9, 20)),
+    );
   });
 
   test('A 3/4 measure accepts chords and rejects overlap and overflow', () {

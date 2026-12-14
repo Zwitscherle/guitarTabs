@@ -2,7 +2,96 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:riffbook/notation.dart';
 import 'package:riffbook/song.dart';
 
+import 'package:riffbook/notation_ink.dart';
+
+class _Ink implements NotationInk {
+  final calls = <Invocation>[];
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls.add(invocation);
+  }
+
+  Iterable<List<dynamic>> args(Symbol name) => calls
+      .where((i) => i.memberName == name)
+      .map((i) => i.positionalArguments);
+}
+
 void main() {
+  test('Headless strokes, lower beams, upward flags and rests', () {
+    _Ink draw(Song song) {
+      final ink = _Ink();
+      drawRhythm(
+        ink,
+        ScoreNotation(song).measure(0).signs,
+        4,
+        (p) => 50 + p.value * 400,
+        0,
+      );
+      return ink;
+    }
+
+    final song = Song(id: 'ink', title: 'Ink');
+    for (final n in gridValues) {
+      final ink = draw(
+        song.put(0, tabEvent(Beat.zero, Rhythm.standard(n), string: 0)),
+      );
+      expect(ink.args(#oval), isEmpty);
+      final line = ink.args(#line).single;
+      if (n == 1) {
+        expect(line[1], line[3]);
+      } else {
+        expect([line[0], line[2]], [50, 50]);
+        expect(line[3] - line[1], n == 2 ? 10 : 19);
+      }
+      expect(ink.args(#curve), hasLength(n < 8 ? 0 : n.bitLength - 3));
+      for (final curve in ink.args(#curve)) {
+        expect(curve[7], lessThan(curve[1]));
+      }
+    }
+    for (final n in [8, 16]) {
+      final ink = draw(
+        song
+            .put(0, tabEvent(Beat.zero, Rhythm.standard(n), string: 0))
+            .put(0, tabEvent(Beat(1, n), Rhythm.standard(n), string: 0)),
+      );
+      final lines = ink.args(#line);
+      expect(lines, hasLength(n == 8 ? 3 : 4));
+      expect(lines.elementAt(1)[1], lines.first[3]);
+      expect(ink.args(#curve), isEmpty);
+    }
+    final ink = draw(
+      song
+          .put(
+            0,
+            tabEvent(
+              Beat.zero,
+              const Rhythm.standard(8, dotted: true),
+              string: 1,
+            ),
+          )
+          .put(0, tabEvent(Beat(3, 16), const Rhythm.standard(16))),
+    );
+    expect(ink.args(#oval), hasLength(1));
+    expect(ink.args(#label), hasLength(1));
+  });
+  test('Counts use inherited grid and stay bounded for large divisions', () {
+    final s = Song(id: 'g', title: 'G');
+    expect(measureCounts(s, s.measures.first).values, [
+      '1',
+      '+',
+      '2',
+      '+',
+      '3',
+      '+',
+      '4',
+      '+',
+    ]);
+    final a = s.setMeasureGrid(0, 2).divide(0, 1, 1000000);
+    expect(measureCounts(a, a.measures.first).values, ['1', '2', '3']);
+    final g = TimeGrid(a, a.measures.first);
+    expect(g.length, 1000002);
+    expect(g.at(1000001), Beat(1, 2));
+  });
   test('Note forms, flags and rest symbols vary by written duration', () {
     final values = [
       1,
@@ -13,14 +102,6 @@ void main() {
       32,
     ].map((n) => RhythmGlyph(Rhythm.standard(n))).toList();
     expect(values.map((g) => g.flags), [0, 0, 0, 1, 2, 3]);
-    expect(values.map((g) => g.hollow), [
-      true,
-      true,
-      false,
-      false,
-      false,
-      false,
-    ]);
     expect(values.map((g) => g.stem), [false, true, true, true, true, true]);
     expect(
       values.map((g) => g.restSymbol.runes.single),

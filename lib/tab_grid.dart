@@ -39,13 +39,13 @@ class TabGrid extends StatefulWidget {
 
 class _TabGridState extends State<TabGrid> {
   final _scroll = ScrollController();
-  late _TimeGrid _time;
+  late TimeGrid _time;
   late MeasureNotation _notation;
   late Map<(Beat, int?), TabEvent> _events;
   double _cursor = 0;
 
   Measure get _measure => widget.song.measures[widget.index];
-  double get _rhythmHeight => _notation.voices * 43.0;
+  double get _rhythmHeight => _notation.voices * rhythmRowHeight;
 
   @override
   void initState() {
@@ -61,7 +61,7 @@ class _TabGridState extends State<TabGrid> {
   }
 
   void _configureGrid() {
-    _time = _TimeGrid(widget.song, _measure);
+    _time = TimeGrid(widget.song, _measure);
     _notation = ScoreNotation(widget.song).measure(widget.index);
     _events = {
       for (final event in _measure.events) (event.start, event.string): event,
@@ -357,7 +357,7 @@ class _ScorePainter extends CustomPainter {
     required this.color,
   });
   final MeasureNotation notation;
-  final _TimeGrid time;
+  final TimeGrid time;
   final int index;
   final double offset;
   final Color color;
@@ -455,90 +455,12 @@ class _FlutterInk implements NotationInk {
         style: TextStyle(
           color: color,
           fontSize: size,
-          fontFamily: music ? 'NotoMusic' : null,
+          fontFamily: music ? 'NotoMusic' : 'monospace',
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     text.paint(canvas, Offset(x - text.width / 2, y - text.height / 2));
     text.dispose();
-  }
-}
-
-typedef _BeatGrid = ({
-  int first,
-  int steps,
-  Map<int, Beat> extras,
-  List<int> extraSlots,
-});
-
-/// Merges each beat's lazy subdivision grid with notes from older grids.
-class _TimeGrid {
-  _TimeGrid(this.song, Measure measure) {
-    var first = 0;
-    for (var beat = 0; beat < song.beats; beat++) {
-      final steps = measure.division(beat);
-      final extras = <int, Beat>{};
-      for (final position
-          in measure.events.map((event) => event.start).toSet().toList()
-            ..sort()) {
-        if (song.beatIndex(position) != beat) continue;
-        final scaled = position.n * song.unit * steps;
-        if (scaled % position.d == 0) continue;
-        final slot = scaled ~/ position.d - beat * steps + 1 + extras.length;
-        extras[slot] = position;
-      }
-      _grids.add((
-        first: first,
-        steps: steps,
-        extras: extras,
-        extraSlots: extras.keys.toList(),
-      ));
-      first += steps + extras.length;
-    }
-    length = first;
-  }
-
-  final Song song;
-  final _grids = <_BeatGrid>[];
-  late final int length;
-
-  Beat at(int index) {
-    final beat = _grids.lastIndexWhere((grid) => grid.first <= index);
-    final grid = _grids[beat];
-    final slot = index - grid.first;
-    final step = slot - grid.extraSlots.where((extra) => extra < slot).length;
-    return grid.extras[slot] ??
-        Beat(beat * grid.steps + step, song.unit * grid.steps);
-  }
-
-  int columnOf(Beat position) {
-    var low = 0;
-    var high = length;
-    while (low < high) {
-      final mid = (low + high) ~/ 2;
-      if (at(mid) < position) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return low;
-  }
-
-  double offset(double position) {
-    var low = 0;
-    var high = length;
-    while (low + 1 < high) {
-      final middle = (low + high) ~/ 2;
-      if (at(middle).value <= position) {
-        low = middle;
-      } else {
-        high = middle;
-      }
-    }
-    final start = at(low).value;
-    final end = high == length ? song.measureLength.value : at(high).value;
-    return low + ((position - start) / (end - start)).clamp(0.0, 1.0);
   }
 }

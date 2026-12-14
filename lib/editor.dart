@@ -161,10 +161,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (event != null) {
       _rhythm = event.rhythm;
     } else if (_rhythm.subdivision != null) {
-      _rhythm = Rhythm.step(
-        _song.unit,
-        _measure.division(_song.beatIndex(_start)),
-      );
+      _rhythm = _gridStep;
     }
   }
 
@@ -249,10 +246,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final snapshot = _song;
     setState(() => _exporting = true);
     try {
-      final counts = await _askPdfCounts();
-      if (!mounted || counts == null) return;
-      await _preferences.setCounts(pdf: counts);
-      final bytes = await buildTabPdf(snapshot, showCounts: counts);
+      final options = await _askPdfOptions();
+      if (!mounted || options == null) return;
+      await _preferences.setCounts(pdf: options.counts);
+      final bytes = await buildTabPdf(
+        snapshot,
+        showCounts: options.counts,
+        scale: options.scale,
+        measuresPerLine: options.limit,
+      );
       if (!mounted) return;
       final fileName = snapshot.title.replaceAll(
         RegExp(r'[\\/:*?"<>|\x00-\x1f]'),
@@ -270,20 +272,57 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool?> _askPdfCounts() async {
+  Future<({bool counts, TabScale scale, int limit})?> _askPdfOptions() async {
     await _preferences.load();
     if (!mounted) return null;
     var counts = _preferences.pdfCounts;
-    return showDialog<bool>(
+    var scale = TabScale.regular;
+    var limit = 4;
+    return showDialog<({bool counts, TabScale scale, int limit})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: const Text('PDF exportieren'),
-          content: SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Zählzeiten im PDF'),
-            value: counts,
-            onChanged: (value) => setDialogState(() => counts = value),
+          scrollable: true,
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<TabScale>(
+                  initialValue: scale,
+                  decoration: const InputDecoration(
+                    labelText: 'Tabulaturgröße',
+                  ),
+                  items: [
+                    for (final size in TabScale.values)
+                      DropdownMenuItem(
+                        value: size,
+                        child: Text('${size.percent} %'),
+                      ),
+                  ],
+                  onChanged: (v) => scale = v!,
+                ),
+                TextFormField(
+                  initialValue: '4',
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Max. Takte pro Zeile',
+                    errorText: limit < 1
+                        ? 'Positive ganze Zahl eingeben'
+                        : null,
+                  ),
+                  onChanged: (v) =>
+                      setDialogState(() => limit = int.tryParse(v.trim()) ?? 0),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Zählzeiten im PDF'),
+                  value: counts,
+                  onChanged: (value) => setDialogState(() => counts = value),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -291,7 +330,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               child: const Text('Abbrechen'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, counts),
+              onPressed: limit < 1
+                  ? null
+                  : () => Navigator.pop(context, (
+                      counts: counts,
+                      scale: scale,
+                      limit: limit,
+                    )),
               child: const Text('Weiter'),
             ),
           ],
@@ -346,29 +391,47 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       _mutate(
         () => updated,
         after: () {
-          if (!(_start < _song.measureLength)) _start = Beat.zero;
-          _readSelection();
+          _alignSelection();
         },
       );
     }
   }
 
+  Rhythm get _gridStep {
+    final steps = _measure.divisions[_song.beatIndex(_start)];
+    return steps == null
+        ? Rhythm.step(_measure.grid ?? _song.grid, 1)
+        : Rhythm.step(_song.unit, steps);
+  }
+
+  void _alignSelection() {
+    final grid = TimeGrid(_song, _measure);
+    final i = grid.columnOf(_start);
+    if (i == grid.length || grid.at(i) != _start) _start = grid.at(i - 1);
+    _readSelection();
+  }
+
   Future<void> _setDivision() async {
     _playback.stop();
-    final beat = _song.beatIndex(_start);
-    final steps = await showDialog<int>(
+    final result = await showDialog<(int, int?)>(
       context: context,
-      builder: (_) =>
-          _SubdivisionDialog(beat: beat, steps: _measure.division(beat)),
+      builder: (_) => _SubdivisionDialog(
+        beat: _song.beatIndex(_start),
+        song: _song,
+        measure: _measure,
+      ),
     );
-    if (steps == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final (beat, steps) = result;
     _mutate(
       () => _song.divide(_measureIndex, beat, steps),
       after: () {
-        _start = _note == null && _rest == null
-            ? Beat(beat, _song.unit)
-            : _start;
-        _rhythm = Rhythm.step(_song.unit, steps);
+        if (beat != _song.beatIndex(_start) ||
+            (_note == null && _rest == null)) {
+          _start = Beat(beat, _song.unit);
+        }
+        _alignSelection();
+        if (steps != null) _rhythm = _gridStep;
       },
     );
   }
@@ -439,7 +502,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               after: () {
                 _measureIndex++;
                 _start = Beat.zero;
-                _fret.clear();
+                _readSelection();
               },
             ),
           ),
@@ -447,6 +510,31 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             tooltip: 'Takt entfernen',
             onPressed: _deleteMeasure,
             icon: const Icon(Icons.indeterminate_check_box_outlined),
+          ),
+          PopupMenuButton<int>(
+            tooltip: 'Taktraster',
+            onSelected: (n) => _mutate(
+              () => _song.setMeasureGrid(_measureIndex, n == 0 ? null : n),
+              after: _alignSelection,
+            ),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 0,
+                child: Text('Songraster übernehmen'),
+              ),
+              for (final n in gridValues)
+                CheckedPopupMenuItem(
+                  value: n,
+                  checked: _measure.grid == n,
+                  child: Text('1/$n'),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                '${_measure.grid == null ? "Song" : "Takt"} · 1/${_measure.grid ?? _song.grid} ▾',
+              ),
+            ),
           ),
           FilterChip(
             label: const Text('Zählzeiten'),
@@ -538,7 +626,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                       : () => _mutate(
                           () =>
                               _song.erase(_measureIndex, _start, note?.string),
-                          after: _fret.clear,
+                          after: _alignSelection,
                         ),
                   icon: const Icon(Icons.backspace_outlined),
                 ),
@@ -559,10 +647,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         : 'step',
                     onChanged: (value) => setState(() {
                       if (value == 'step') {
-                        _rhythm = Rhythm.step(
-                          _song.unit,
-                          _measure.division(beat),
-                        );
+                        _rhythm = _gridStep;
                       } else if (value != null) {
                         _rhythm = Rhythm.standard(
                           int.parse(value),
@@ -599,7 +684,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 ),
                 OutlinedButton(
                   onPressed: _setDivision,
-                  child: Text('Teilung ×${_measure.division(beat)}'),
+                  child: Text(
+                    _measure.divisions.containsKey(beat)
+                        ? 'Teilung ×${_measure.divisions[beat]}'
+                        : 'Schlag teilen',
+                  ),
                 ),
               ],
             ),
@@ -844,6 +933,7 @@ class _SongSettingsState extends State<_SongSettings> {
   late final _title = TextEditingController(text: widget.song.title);
   late final _bpm = TextEditingController(text: '${widget.song.bpm}');
   late final _beats = TextEditingController(text: '${widget.song.beats}');
+  late int _grid = widget.song.grid;
   late int _unit = widget.song.unit;
   late final _tuning = [...widget.song.tuning];
   String? _error;
@@ -870,6 +960,7 @@ class _SongSettingsState extends State<_SongSettings> {
           bpm: bpm,
           beats: beats,
           unit: _unit,
+          grid: _grid,
           tuning: _tuning,
         ),
       );
@@ -887,6 +978,15 @@ class _SongSettingsState extends State<_SongSettings> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            DropdownButtonFormField<int>(
+              decoration: const InputDecoration(labelText: 'Songraster'),
+              initialValue: _grid,
+              items: [
+                for (final n in gridValues)
+                  DropdownMenuItem(value: n, child: Text('1/$n')),
+              ],
+              onChanged: (v) => _grid = v!,
+            ),
             TextField(
               controller: _title,
               decoration: const InputDecoration(labelText: 'Titel'),
@@ -969,15 +1069,23 @@ class _SongSettingsState extends State<_SongSettings> {
 }
 
 class _SubdivisionDialog extends StatefulWidget {
-  const _SubdivisionDialog({required this.beat, required this.steps});
+  const _SubdivisionDialog({
+    required this.beat,
+    required this.song,
+    required this.measure,
+  });
   final int beat;
-  final int steps;
+  final Song song;
+  final Measure measure;
   @override
   State<_SubdivisionDialog> createState() => _SubdivisionDialogState();
 }
 
 class _SubdivisionDialogState extends State<_SubdivisionDialog> {
-  late final _controller = TextEditingController(text: '${widget.steps}');
+  late int _beat = widget.beat;
+  String get _steps =>
+      '${math.max(1, widget.song.steps(widget.measure, _beat))}';
+  late final _controller = TextEditingController(text: _steps);
   String? _error;
 
   @override
@@ -991,26 +1099,48 @@ class _SubdivisionDialogState extends State<_SubdivisionDialog> {
     if (steps == null || steps < 1) {
       setState(() => _error = 'Gib eine positive ganze Zahl ein.');
     } else {
-      Navigator.pop(context, steps);
+      Navigator.pop(context, (_beat, steps));
     }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Teilung für Schlag ${widget.beat + 1}'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      keyboardType: TextInputType.number,
-      onSubmitted: (_) => _submit(),
-      decoration: InputDecoration(
-        labelText: 'Gleiche Schritte',
-        errorText: _error,
-      ),
+    title: const Text('Schlag teilen'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DropdownButton<int>(
+          value: _beat,
+          items: [
+            for (int i = 0; i < widget.song.beats; i++)
+              DropdownMenuItem(value: i, child: Text('Schlag ${i + 1}')),
+          ],
+          onChanged: (v) => setState(() {
+            _beat = v!;
+            _controller.text = _steps;
+            _error = null;
+          }),
+        ),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            labelText: 'Gleiche Schritte',
+            errorText: _error,
+          ),
+        ),
+      ],
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context, 3),
+        onPressed: () => Navigator.pop(context, (_beat, null)),
+        child: const Text('Raster übernehmen'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, (_beat, 3)),
         child: const Text('Triole'),
       ),
       FilledButton(onPressed: _submit, child: const Text('Übernehmen')),
@@ -1025,6 +1155,7 @@ const _durationNames = {
   8: 'Achtelnote',
   16: 'Sechzehntelnote',
   32: 'Zweiunddreißigstel',
+  64: 'Vierundsechzigstel',
 };
 
 class _RenameDialog extends StatefulWidget {

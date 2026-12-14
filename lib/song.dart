@@ -160,9 +160,12 @@ extension TabEventEdit on TabEvent {
   );
 }
 
+const gridValues = [1, 2, 4, 8, 16, 32, 64];
+
 /// The saved data and editing grid for one measure.
 final class Measure {
   Measure({
+    this.grid,
     Iterable<TabEvent> events = const [],
     Map<int, int> divisions = const {},
   }) : events = List.unmodifiable(
@@ -173,20 +176,9 @@ final class Measure {
        ),
        divisions = Map.unmodifiable(divisions);
 
+  final int? grid;
   final List<TabEvent> events;
   final Map<int, int> divisions;
-  int division(int beat) => divisions[beat] ?? 4;
-
-  Iterable<Beat> points(int beats, int unit) sync* {
-    final positions = <Beat>{for (final event in events) event.start};
-    for (var beat = 0; beat < beats; beat++) {
-      final count = division(beat);
-      for (var step = 0; step < count; step++) {
-        positions.add(Beat(beat * count + step, unit * count));
-      }
-    }
-    yield* positions.toList()..sort();
-  }
 
   TabEvent? at(Beat start, int? string) => events
       .where((event) => event.start == start && event.string == string)
@@ -201,6 +193,7 @@ final class Song {
     this.bpm = 120,
     this.beats = 4,
     this.unit = 4,
+    this.grid = 8,
     Iterable<int> tuning = standardTuning,
     Iterable<Measure>? measures,
   }) : tuning = List.unmodifiable(tuning),
@@ -210,7 +203,8 @@ final class Song {
            Beat(beats > 0 ? beats : 0, unit > 0 ? unit : 1),
          ),
        ) {
-    if (title.trim().isEmpty ||
+    if (!gridValues.contains(grid) ||
+        title.trim().isEmpty ||
         !bpm.isFinite ||
         bpm <= 0 ||
         beats <= 0 ||
@@ -235,6 +229,7 @@ final class Song {
   final double bpm;
   final int beats;
   final int unit;
+  final int grid;
   final List<int> tuning;
   final List<Measure> measures;
 
@@ -242,11 +237,21 @@ final class Song {
   double get length => beats * measures.length / unit;
   int beatIndex(Beat start) => (start.n * unit) ~/ start.d;
 
+  /// A coarse grid can skip whole beats, e.g. beats 2 and 4 for halves.
+  int steps(Measure measure, int beat) {
+    final explicit = measure.divisions[beat];
+    if (explicit != null) return explicit;
+    final denominator = measure.grid ?? grid;
+    if (denominator >= unit) return denominator ~/ unit;
+    return beat * denominator % unit == 0 ? 1 : 0;
+  }
+
   Song copy({
     String? title,
     double? bpm,
     int? beats,
     int? unit,
+    int? grid,
     Iterable<int>? tuning,
     Iterable<Measure>? measures,
   }) => Song(
@@ -255,11 +260,15 @@ final class Song {
     bpm: bpm ?? this.bpm,
     beats: beats ?? this.beats,
     unit: unit ?? this.unit,
+    grid: grid ?? this.grid,
     tuning: tuning ?? this.tuning,
     measures: measures ?? this.measures,
   );
 
   void _validate(Measure measure) {
+    if (measure.grid != null && !gridValues.contains(measure.grid)) {
+      throw const FormatException("Ungültiges Taktraster.");
+    }
     if (measure.divisions.entries.any((e) => e.key < 0 || e.value < 1)) {
       throw const FormatException('Ungültige Schlagteilung.');
     }
@@ -310,6 +319,7 @@ final class Song {
     return _replace(
       index,
       Measure(
+        grid: measure.grid,
         divisions: measure.divisions,
         events: [
           ...measure.events.where((entry) => entry.id != old?.id),
@@ -324,6 +334,7 @@ final class Song {
     return _replace(
       index,
       Measure(
+        grid: measure.grid,
         divisions: measure.divisions,
         events: measure.events.where(
           (event) => event.start != start || event.string != string,
@@ -332,13 +343,26 @@ final class Song {
     );
   }
 
-  Song divide(int index, int beat, int steps) {
+  Song setMeasureGrid(int index, int? grid) {
+    final measure = measures[index];
+    return _replace(
+      index,
+      Measure(grid: grid, events: measure.events, divisions: measure.divisions),
+    );
+  }
+
+  Song divide(int index, int beat, int? steps) {
     final measure = measures[index];
     return _replace(
       index,
       Measure(
         events: measure.events,
-        divisions: {...measure.divisions, beat: steps},
+        grid: measure.grid,
+        divisions: {
+          for (final e in measure.divisions.entries)
+            if (e.key != beat) e.key: e.value,
+          beat: ?steps,
+        },
       ),
     );
   }
@@ -472,6 +496,7 @@ final class Song {
     return [
       for (final (index, measure) in measures.indexed)
         Measure(
+          grid: measure.grid,
           divisions: measure.divisions,
           events: [
             for (final event in measure.events)
@@ -535,4 +560,84 @@ String pitchName(int note) {
     'B',
   ];
   return '${names[note % 12]}${note ~/ 12 - 1}';
+}
+
+typedef _BeatGrid = ({
+  int first,
+  int steps,
+  Map<int, Beat> extras,
+  List<int> extraSlots,
+});
+
+/// Merges each beat's lazy subdivision grid with notes from older grids.
+class TimeGrid {
+  TimeGrid(this.song, Measure measure) {
+    var first = 0;
+    for (var beat = 0; beat < song.beats; beat++) {
+      final steps = song.steps(measure, beat);
+      final extras = <int, Beat>{};
+      for (final position
+          in measure.events.map((event) => event.start).toSet().toList()
+            ..sort()) {
+        if (song.beatIndex(position) != beat) continue;
+        final scaled = position.n * song.unit * steps;
+        if (steps > 0 && scaled % position.d == 0) continue;
+        final slot = steps == 0
+            ? extras.length
+            : scaled ~/ position.d - beat * steps + 1 + extras.length;
+        extras[slot] = position;
+      }
+      _grids.add((
+        first: first,
+        steps: steps,
+        extras: extras,
+        extraSlots: extras.keys.toList(),
+      ));
+      first += steps + extras.length;
+    }
+    length = first;
+  }
+
+  final Song song;
+  final _grids = <_BeatGrid>[];
+  late final int length;
+
+  Beat at(int index) {
+    final beat = _grids.lastIndexWhere((grid) => grid.first <= index);
+    final grid = _grids[beat];
+    final slot = index - grid.first;
+    final step = slot - grid.extraSlots.where((extra) => extra < slot).length;
+    return grid.extras[slot] ??
+        Beat(beat * grid.steps + step, song.unit * grid.steps);
+  }
+
+  int columnOf(Beat position) {
+    var low = 0;
+    var high = length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (at(mid) < position) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  double offset(double position) {
+    var low = 0;
+    var high = length;
+    while (low + 1 < high) {
+      final middle = (low + high) ~/ 2;
+      if (at(middle).value <= position) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    final start = at(low).value;
+    final end = high == length ? song.measureLength.value : at(high).value;
+    return low + ((position - start) / (end - start)).clamp(0.0, 1.0);
+  }
 }

@@ -12,11 +12,24 @@ const _margin = 12 * PdfPageFormat.mm;
 const _labelWidth = 34.0;
 const _systemInset = 8.0;
 const _headerHeight = 17.0;
-const _stringHeight = 30.0;
-const _staffBottom = _headerHeight + 6 * _stringHeight;
-const _rhythmScale = .8;
+
+enum TabScale {
+  compact(60),
+  regular(75),
+  original(100);
+
+  const TabScale(this.percent);
+  final int percent;
+  double get factor => percent / 100;
+  double get stringHeight => 30 * factor;
+  double get staffBottom => _headerHeight + 6 * stringHeight;
+  double get rhythmScale => math.max(.6, .8 * factor);
+  double get slotWidth => 28 * factor;
+  double get countWidth => 16 * factor;
+}
+
 const _techniqueHeight = 12.0;
-const _minSlotWidth = 28.0;
+
 const _fretSize = 11.0;
 const _fretPadding = 2.0;
 const _countSize = 8.0;
@@ -39,7 +52,12 @@ Future<Uint8List> buildTabPdf(
   ByteData? fontData,
   ByteData? musicFontData,
   bool showCounts = false,
+  TabScale scale = TabScale.regular,
+  int measuresPerLine = 4,
 }) async {
+  if (measuresPerLine < 1) {
+    throw ArgumentError.value(measuresPerLine, "measuresPerLine");
+  }
   final font = pw.Font.ttf(
     fontData ?? await rootBundle.load('assets/fonts/DejaVuSans.ttf'),
   );
@@ -52,7 +70,7 @@ Future<Uint8List> buildTabPdf(
   final context = pw.Context(document: document.document);
   final base = font.getFont(context);
   final musicFace = music.getFont(context);
-  final lines = _lines(song, notation, base).toList();
+  final lines = _lines(song, notation, base, scale, measuresPerLine).toList();
   document.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -90,7 +108,7 @@ Future<Uint8List> buildTabPdf(
       ),
       build: (_) => [
         for (final line in lines)
-          _drawSystem(song, line, base, musicFace, showCounts),
+          _drawSystem(song, line, base, musicFace, showCounts, scale),
       ],
     ),
   );
@@ -101,6 +119,8 @@ Iterable<List<_MeasurePart>> _lines(
   Song song,
   ScoreNotation notation,
   PdfFont font,
+  TabScale scale,
+  int measuresPerLine,
 ) sync* {
   var line = <_MeasurePart>[];
   var used = 0.0;
@@ -110,17 +130,24 @@ Iterable<List<_MeasurePart>> _lines(
     final counts = measureCounts(song, measure);
     final widths = <Beat, double>{};
     void fit(Beat position, String text, double size) {
-      final width = font.stringMetrics(text).width * size + 8;
-      widths[position] = math.max(width, widths[position] ?? _minSlotWidth);
+      final width =
+          font.stringMetrics(text).width * size + (size == _fretSize ? 12 : 8);
+      widths[position] = math.max(width, widths[position] ?? scale.slotWidth);
     }
 
     for (final MapEntry(key: position, value: count) in counts.entries) {
-      fit(position, count, _countSize);
+      widths[position] = math.max(
+        scale.countWidth,
+        font.stringMetrics(count).width * _countSize + 4,
+      );
     }
     for (final sign in marks.signs) {
-      widths.putIfAbsent(sign.position, () => _minSlotWidth);
+      widths[sign.position] = math.max(
+        widths[sign.position] ?? 0,
+        scale.slotWidth,
+      );
       if (sign.strings case final strings?) {
-        fit(sign.position, strings, 7 * _rhythmScale);
+        fit(sign.position, strings, 7 * scale.rhythmScale);
       }
       for (final event in sign.notes) {
         if (event.string != null) {
@@ -134,13 +161,16 @@ Iterable<List<_MeasurePart>> _lines(
         fit(position, _markText(label), _markSize(label));
       }
     }
+    // Even a coarse, empty measure needs space for its number.
+    widths[Beat.zero] = math.max(widths[Beat.zero] ?? 0, 24);
     final positions = widths.keys.toList()..sort();
     final slots = [
       for (final position in positions)
         (position: position, width: widths[position]!),
     ];
     final wholeWidth = slots.fold(0.0, (total, slot) => total + slot.width);
-    if (line.isNotEmpty && used + wholeWidth > _lineWidth) {
+    if (line.isNotEmpty &&
+        (line.length >= measuresPerLine || used + wholeWidth > _lineWidth)) {
       yield line;
       line = [];
       used = 0;
@@ -184,6 +214,7 @@ pw.Widget _drawSystem(
   PdfFont base,
   PdfFont music,
   bool showCounts,
+  TabScale scale,
 ) {
   bool inPart(_MeasurePart part, Beat position) =>
       !(position < part.slots.first.position) &&
@@ -201,8 +232,8 @@ pw.Widget _drawSystem(
         ),
       )
       .fold<int>(0, (maximum, item) => math.max(maximum, item.value.length));
-  final rhythmHeight = voices * 43 * _rhythmScale;
-  final techniqueTop = _staffBottom + rhythmHeight;
+  final rhythmHeight = voices * rhythmRowHeight * scale.rhythmScale;
+  final techniqueTop = scale.staffBottom + rhythmHeight;
   final countY = techniqueTop + rows * _techniqueHeight + 8;
   final height = countY + 11;
   final anchors = <(int, Beat), double>{};
@@ -223,7 +254,7 @@ pw.Widget _drawSystem(
       painter: (canvas, size) {
         final ink = _PdfInk(canvas, size.y, base, music);
         double stringY(int string) =>
-            _headerHeight + (5.5 - string) * _stringHeight;
+            _headerHeight + (5.5 - string) * scale.stringHeight;
         for (var string = 5; string >= 0; string--) {
           final y = stringY(string);
           ink.label(pitchName(song.tuning[string]), _labelWidth / 2, y, 8);
@@ -259,8 +290,8 @@ pw.Widget _drawSystem(
             signs,
             song.unit,
             xAt,
-            _staffBottom,
-            scale: _rhythmScale,
+            scale.staffBottom,
+            scale: scale.rhythmScale,
           );
           for (final slot in part.slots) {
             final position = slot.position;
@@ -290,7 +321,7 @@ pw.Widget _drawSystem(
           stringY,
           _labelWidth,
           right,
-          scale: .82,
+          scale: .82 * scale.factor,
           fretInset: (event) => ink.fretWidth(event.fretLabel) / 2 + 1,
         );
       },

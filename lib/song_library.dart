@@ -102,16 +102,18 @@ final class SqliteSongLibrary implements SongLibrary {
 
 /// Serializes the score and its original notation without rounding.
 String encodeSong(Song song) => jsonEncode({
-  'version': 2,
+  'version': 3,
   'id': song.id,
   'title': song.title,
   'bpm': song.bpm,
   'beats': song.beats,
   'unit': song.unit,
+  'grid': song.grid,
   'tuning': song.tuning,
   'measures': [
     for (final measure in song.measures)
       {
+        'grid': measure.grid,
         'divisions': {
           for (final entry in measure.divisions.entries)
             '${entry.key}': entry.value,
@@ -149,7 +151,7 @@ String encodeSong(Song song) => jsonEncode({
 /// Decodes a supported score version.
 Song decodeSong(String encoded) {
   final data = jsonDecode(encoded) as Map<String, dynamic>;
-  if (data['version'] != 2) {
+  if (data['version'] != 3) {
     throw const FormatException('Dieses Songformat wird nicht unterstützt.');
   }
   return Song(
@@ -158,10 +160,12 @@ Song decodeSong(String encoded) {
     bpm: (data['bpm'] as num).toDouble(),
     beats: data['beats'] as int,
     unit: data['unit'] as int,
+    grid: data['grid'] as int,
     tuning: (data['tuning'] as List).cast<int>(),
     measures: [
       for (final measure in data['measures'] as List)
         Measure(
+          grid: measure['grid'] as int?,
           divisions: (measure['divisions'] as Map).map(
             (key, value) => MapEntry(int.parse(key as String), value as int),
           ),

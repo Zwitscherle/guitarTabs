@@ -33,6 +33,8 @@ abstract interface class NotationInk {
   });
 }
 
+const rhythmRowHeight = 46.0;
+
 /// Geometry shared by the scrolling editor and the vector PDF.
 void drawRhythm(
   NotationInk ink,
@@ -49,8 +51,8 @@ void drawRhythm(
     (voices[sign.voice] ??= []).add(sign);
   }
   for (final MapEntry(key: voice, value: entries) in voices.entries) {
-    final y = top + (18 + voice * 43) * scale;
-    final stemEnd = y + 13 * scale;
+    final y = top + (15 + voice * rhythmRowHeight) * scale;
+    final stemEnd = y + 19 * scale;
     final groups = <List<RhythmSign>>[];
     for (final sign in entries) {
       if (groups.isEmpty || !_beamTogether(groups.last.last, sign, beatUnit)) {
@@ -77,17 +79,10 @@ void drawRhythm(
             22 * scale,
             music: true,
           );
+        } else if (glyph.stem) {
+          ink.line(x, y, x, y + glyph.stemLength * scale, scale);
         } else {
-          ink.oval(
-            x,
-            y,
-            (glyph.denominator == 1 ? 5.3 : 4.4) * scale,
-            2.8 * scale,
-            filled: !glyph.hollow,
-          );
-          if (glyph.stem) {
-            ink.line(x - 4 * scale, y, x - 4 * scale, stemEnd, scale);
-          }
+          ink.line(x - 4 * scale, y, x + 4 * scale, y, 1.6 * scale);
         }
         if (glyph.dotted) {
           ink.oval(x + 8 * scale, y, scale, scale, filled: true);
@@ -100,7 +95,7 @@ void drawRhythm(
         }
       }
     }
-    _drawTuplets(ink, entries, xAt, y - 11 * scale, scale, beatUnit);
+    _drawTuplets(ink, entries, xAt, y - 9 * scale, scale, beatUnit);
   }
 }
 
@@ -125,12 +120,12 @@ void _drawFlagsOrBeams(
   double scale,
 ) {
   final sign = group[index];
-  final x = xAt(sign.position) - 4 * scale;
+  final x = xAt(sign.position);
   final flags = sign.glyph.flags;
   final next = index + 1 == group.length ? null : group[index + 1];
   final previous = index == 0 ? null : group[index - 1];
   for (var flag = 0; flag < flags; flag++) {
-    final y = end - flag * 2.6 * scale;
+    final y = end - flag * 3.2 * scale;
     if (group.length == 1) {
       ink.curve(
         x,
@@ -144,7 +139,7 @@ void _drawFlagsOrBeams(
         1.35 * scale,
       );
     } else if (next != null && next.glyph.flags > flag) {
-      ink.line(x, y, xAt(next.position) - 4 * scale, y, 1.9 * scale);
+      ink.line(x, y, xAt(next.position), y, 1.9 * scale);
     } else if (previous == null || previous.glyph.flags <= flag) {
       final direction = next != null ? 1 : -1;
       ink.line(x, y, x + direction * 7 * scale, y, 1.9 * scale);

@@ -1,3 +1,9 @@
+import 'dart:typed_data';
+
+import 'package:riffbook/editor.dart';
+
+import 'tab_pdf_test.dart' show pageStreams;
+
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -32,6 +38,113 @@ class _Library implements SongLibrary {
 }
 
 void main() {
+  testWidgets(
+    'PDF dialog validates, cancels and exports compact single measures',
+    (tester) async {
+      final files = <Uint8List>[];
+      final song = Song(id: 'pdf', title: 'PDF').addMeasure(0);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EditorPage(
+            song: song,
+            library: _Library(),
+            preferences: NotationPreferences.memory(),
+            pdfDestination: (bytes, name) async {
+              files.add(bytes);
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      final pdf = find.byTooltip('PDF speichern');
+      final field = find.widgetWithText(TextField, 'Max. Takte pro Zeile');
+      await tap(pdf);
+      expect(find.text('75 %'), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, '4');
+      await tester.enterText(field, '0');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Weiter'))
+            .onPressed,
+        isNull,
+      );
+      await tap(find.text('Abbrechen'));
+      expect(files, isEmpty);
+      await tap(pdf);
+      await tap(find.text('75 %'));
+      await tap(find.text('60 %').last);
+      await tester.enterText(field, '1');
+      await tester.pumpAndSettle();
+      await tap(find.text('Weiter'));
+      for (int i = 0; i < 30 && files.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final lines = RegExp(r'0\.45 w 34 ([\d.]+) m ')
+          .allMatches(pageStreams(files.single).join())
+          .toList();
+      expect(lines, hasLength(12));
+      expect(
+        double.parse(lines[0][1]!) - double.parse(lines[1][1]!),
+        closeTo(18, .01),
+      );
+    },
+  );
+  testWidgets('Grid inheritance, local triplet and off-grid editing', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1240, 950));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(Riffbook(library: _Library()));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    TabGrid grid() => tester.widget<TabGrid>(find.byType(TabGrid));
+    await tap(find.text('Neuer Song'));
+    expect(find.bySemanticsLabel(RegExp('E4, Schlag')), findsNWidgets(8));
+    await tap(find.byTooltip('Takt einfügen'));
+    await tap(find.byTooltip('Taktraster'));
+    await tap(find.widgetWithText(CheckedPopupMenuItem<int>, '1/16'));
+    expect(find.text('Viertelnote'), findsOneWidget);
+    await tap(find.text('Schlag teilen'));
+    await tap(find.text('Triole'));
+    expect(grid().song.measures.last.divisions[0], 3);
+    await tap(find.text('Teilung ×3'));
+    await tap(find.text('Raster übernehmen'));
+    expect(grid().song.measures.last.divisions, isEmpty);
+    await tap(find.bySemanticsLabel('E4, Schlag 1, Position 1/16'));
+    await tester.enterText(find.widgetWithText(TextField, 'Bund'), '7');
+    await tap(find.text('Setzen'));
+    expect(
+      grid().song.measures.last.events.single.rhythm.duration,
+      Beat(1, 16),
+    );
+    await tap(find.byTooltip('Song-Einstellungen'));
+    await tap(find.text('1/8').last);
+    await tap(find.text('1/4').last);
+    await tap(find.text('Übernehmen'));
+    expect(grid().song.grid, 4);
+    expect(grid().song.measures.last.grid, 16);
+    await tap(find.byTooltip('Taktraster'));
+    await tap(find.text('Songraster übernehmen'));
+    expect(grid().song.measures.last.grid, isNull);
+    final extra = find.bySemanticsLabel(RegExp('E4, Schlag 1, Position 1/16'));
+    expect(extra, findsOneWidget);
+    await tap(find.text('Zählzeiten'));
+    await tap(extra);
+    await tap(find.byTooltip('Eintrag entfernen'));
+    expect(extra, findsNothing);
+    expect(grid().start, Beat.zero);
+  });
   testWidgets('Creates a tab, edits the tuning and retries a failed save', (
     tester,
   ) async {
@@ -102,7 +215,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Neuer Song'), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Teilung ×4'));
+    await tester.tap(find.text('Schlag teilen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Triole'));
     await tester.pumpAndSettle();
@@ -124,7 +237,7 @@ void main() {
     await tester.tap(find.byTooltip('Song speichern'));
     await tester.pumpAndSettle();
     final saved = library.songs.values.single;
-    expect(saved.measures.single.division(0), 3);
+    expect(saved.measures.single.divisions[0], 3);
     expect(saved.measures.single.events.last.rhythm.duration, Beat(1, 12));
     expect(saved.measures.single.events.last.legato, Legato.hammer);
     expect(saved.measures.single.events.last.muted, isTrue);

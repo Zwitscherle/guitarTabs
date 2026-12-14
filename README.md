@@ -19,6 +19,8 @@ flutter run -d <android-gerät>
 
 ## Tabs bearbeiten
 
+Das Songformat 3 ist mit früheren Vorabversionen inkompatibel. Es gibt keine Migration.
+
 Einen Song anlegen, im Raster eine Saite und eine Zeitposition wählen und einen
 Bund eintragen. Bund 0 bezeichnet die offene Saite. Mehrere Saiten an derselben
 Zeitposition ergeben einen Akkord. Hammer-on und Pull-off werden am Zielton
@@ -30,9 +32,21 @@ einen Haltebogen oder Slide von der vorherigen Note zu setzen. Unter
 „Spieltechniken“ findest du Bend, Release, Vibrato, Dead Note, Harmonic und
 Tapping. Der Schalter „Zählzeiten“ blendet die Zählhilfe im Editor ein.
 
-Die Teilung gilt für den aktuell gewählten Schlag. Die Option
-„Teilungsschritt“ übernimmt die Länge eines Schritts. Die Schaltfläche für den
-PDF-Export speichert ein A4-Dokument mit dem Grundtempo. Im Exportdialog ist
+Neue Songs verwenden Achtel als Eingaberaster (acht Spalten in 4/4).
+In den Song-Einstellungen wählst du ganze Noten bis 64stel in Zweierpotenzen.
+Wähle neben der Taktnavigation für Takt zwei z. B. 1/16. Über „Schlag teilen“
+kannst du einzelne Schläge als Triole oder frei aufteilen. „Raster übernehmen“
+setzt die Schlagteilung zurück, „Songraster übernehmen“ die Taktwahl.
+Vorhandene Einsätze bleiben beim Wechsel bearbeitbar. Die Option
+„Teilungsschritt“ übernimmt die Länge eines Schritts. Die Rhythmuszeile unter den Bünden zeigt
+ganze Noten als Querstrich, halbe mit kurzem und Viertel mit langem Hals.
+Kürzere Werte tragen Balken oder gebogene Fähnchen. Ein Punkt verlängert die Dauer.
+
+Die Schaltfläche für den
+PDF-Export speichert ein A4-Dokument mit dem Grundtempo. Pro Export wählst du 60, 75 oder
+100 % und die maximale Anzahl Takte pro Zeile. Voreingestellt sind 75 % und
+vier Takte. Bei Platzmangel passen weniger Takte in die Zeile, damit die
+Bundzahlen mindestens 11 pt groß bleiben. Im Exportdialog ist
 „Zählzeiten im PDF“ separat einstellbar. Die App merkt sich die Auswahl
 unabhängig vom Editor. Die Zählzeiten erscheinen unter den Rhythmuszeichen,
 während die Position der Noten und die Seitenumbrüche gleich bleiben.
