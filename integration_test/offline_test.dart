@@ -123,25 +123,17 @@ void main() {
       final repository = SqliteSongLibrary(
         databasePath: () async => '${directory.path}/songs.sqlite',
       );
-      final preferences = NotationPreferences.local(
+      NotationPreferences localPreferences() => NotationPreferences.local(
         file: () async => File('${directory.path}/notation.json'),
       );
+      final preferences = localPreferences();
       final exports = <File>[];
       final exportNames = <String>[];
       addTearDown(() async {
         await repository.close();
         await directory.delete(recursive: true);
       });
-      final draft = Song(id: 'notation', title: 'Neuer Tab')
-          .addMeasure(0)
-          .put(
-            0,
-            tabEvent(Beat(3, 4), const Rhythm.standard(4), string: 5, fret: 7),
-          )
-          .put(
-            1,
-            tabEvent(Beat.zero, const Rhythm.standard(4), string: 5, fret: 7),
-          );
+      final draft = Song(id: 'notation', title: 'Neuer Tab', beats: 1);
 
       Future<void> open(Song song, {bool isNew = false}) async {
         await tester.pumpWidget(
@@ -181,9 +173,37 @@ void main() {
       }
 
       await open(draft, isNew: true);
+      Future<void> putNote() async {
+        final fret = find.widgetWithText(TextField, 'Bund');
+        await tester.ensureVisible(fret);
+        await tester.tap(fret);
+        await tester.pumpAndSettle();
+        await tester.enterText(fret, '7');
+        expect(tester.widget<TextField>(fret).controller!.text, '7');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        final grid = tester.widget<TabGrid>(find.byType(TabGrid));
+        expect(grid.song.measures[grid.index].at(Beat.zero, 5)?.fret, 7);
+      }
+
+      await putNote();
+      await tapVisible(find.byTooltip('Takt einfügen'));
+      expect(find.text('Takt 2 / 2'), findsOneWidget);
+      await putNote();
       await tapVisible(find.byTooltip('Song speichern'));
       await repository.close();
-      await open(await repository.open(draft.id));
+      final created = await repository.open(draft.id);
+      expect(
+        [
+          for (final measure in created.measures)
+            measure.events.map((event) => event.fret).toList(),
+        ],
+        [
+          [7],
+          [7],
+        ],
+      );
+      await open(created);
       await tapVisible(find.byTooltip('Song umbenennen'));
       await tester.enterText(
         find.widgetWithText(TextField, 'Songtitel'),
@@ -209,23 +229,35 @@ void main() {
       await open(stored);
       await tapVisible(find.text('Zählzeiten'));
       expect(tester.widget<TabGrid>(find.byType(TabGrid)).showCounts, isTrue);
-      await tapVisible(find.byTooltip('Tab abspielen'));
       final transport = tester.widget<TabGrid>(find.byType(TabGrid)).playback;
+      transport.setSpeed(25);
+      await tester.tap(find.byTooltip('Tab abspielen'));
+      final waiting = Stopwatch()..start();
+      while (transport.loading &&
+          waiting.elapsed < const Duration(seconds: 10)) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(transport.error, isNull);
       expect(transport.playing, isTrue);
       await tapVisible(find.byTooltip('Wiedergabe stoppen'));
 
-      await tapVisible(find.byTooltip('PDF speichern'));
-      expect(
-        tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Zählzeiten im PDF'),
-            )
-            .value,
-        isFalse,
+      final pdfCounts = find.widgetWithText(
+        SwitchListTile,
+        'Zählzeiten im PDF',
       );
-      await tapVisible(find.text('Weiter'));
       await tapVisible(find.byTooltip('PDF speichern'));
-      await tapVisible(find.text('Zählzeiten im PDF'));
+      expect(tester.widget<SwitchListTile>(pdfCounts).value, isFalse);
+      await tapVisible(pdfCounts);
+      await tapVisible(find.text('Weiter'));
+      final restored = localPreferences();
+      await restored.load();
+      expect(restored.pdfCounts, isTrue);
+      expect(restored.editorCounts, isTrue);
+      restored.dispose();
+
+      await tapVisible(find.byTooltip('PDF speichern'));
+      expect(tester.widget<SwitchListTile>(pdfCounts).value, isTrue);
+      await tapVisible(pdfCounts);
       await tapVisible(find.text('Weiter'));
       expect(exports, hasLength(2));
       expect(exportNames, ['Gehaltenes Riff.pdf', 'Gehaltenes Riff.pdf']);
@@ -235,6 +267,8 @@ void main() {
       expect(first.take(5), [37, 80, 68, 70, 45]);
       expect(last.take(5), [37, 80, 68, 70, 45]);
       expect(first, isNot(orderedEquals(last)));
+      expect(preferences.pdfCounts, isFalse);
+      expect((await repository.open(draft.id)).title, stored.title);
     },
   );
 

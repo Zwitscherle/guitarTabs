@@ -74,9 +74,65 @@ Song printFixture() {
         song = song.toggleTie(index, song.measures[index].at(position, 5)!);
       }
     }
+    // Keep a full chord on one column and carry ties through dense systems.
+    for (var string = 1; string <= 4; string++) {
+      song = song.put(
+        index,
+        tabEvent(Beat.zero, quarter, string: string, fret: 16 + string),
+      );
+    }
+    if (index > 1) {
+      song = song.toggleTie(index, song.measures[index].at(Beat.zero, 3)!);
+    }
+    for (var step = 11; step < 32; step++) {
+      song = song.put(
+        index,
+        tabEvent(
+          Beat(step, 32),
+          const Rhythm.standard(32),
+          string: 3,
+          fret: 19,
+        ),
+      );
+      if (step > 11) {
+        song = song.toggleTie(
+          index,
+          song.measures[index].at(Beat(step, 32), 3)!,
+        );
+      }
+    }
   }
   return song;
 }
+
+List<String> pageStreams(Uint8List bytes) {
+  final pdf = latin1.decode(bytes);
+  return [
+    for (final reference in RegExp(r'/Contents (\d+) 0 R').allMatches(pdf))
+      readStream(pdf, bytes, reference[1]!),
+  ];
+}
+
+String readStream(String pdf, Uint8List bytes, String objectId) {
+  final stream = RegExp(
+    '^$objectId 0 obj\\s*<<(.*?)>>\\s*stream\\n',
+    multiLine: true,
+    dotAll: true,
+  ).firstMatch(pdf)!;
+  final length = int.parse(
+    RegExp(r'/Length\s+(\d+)').firstMatch(stream[1]!)![1]!,
+  );
+  final data = bytes.sublist(stream.end, stream.end + length);
+  return latin1.decode(
+    stream[1]!.contains('/FlateDecode') ? zlib.decode(data) : data,
+  );
+}
+
+final _path = RegExp(r'[-.\d ]+ (?:m|l|c|re)\s');
+final _text = RegExp(r'BT .*? ET');
+final _connection = RegExp(
+  r'0\.984 w [-.\d]+ ([-.\d]+) m (?:[-.\d]+ ){5}([-.\d]+) c S',
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -102,10 +158,40 @@ void main() {
       expect(RegExp(r'/Type\s*/Page\b').allMatches(pdf).length, greaterThan(1));
       expect(pdf, isNot(contains('/Subtype /Image')));
     }
-    expect(counted, isNot(orderedEquals(plain)));
+    final plainPages = pageStreams(plain);
+    final countedPages = pageStreams(counted);
+    expect(countedPages.length, plainPages.length);
+    expect(countedPages.length, greaterThan(1));
+    for (final (index, page) in countedPages.indexed) {
+      expect(
+        _path.allMatches(page).map((mark) => mark[0]),
+        orderedEquals(
+          _path.allMatches(plainPages[index]).map((mark) => mark[0]),
+        ),
+      );
+      expect(
+        _text.allMatches(page).length,
+        greaterThan(_text.allMatches(plainPages[index]).length),
+      );
+    }
     if (Platform.environment['RIFFBOOK_TEST_EXPORT_DIR'] case final path?) {
       await File('$path/riffbook-counted.pdf').writeAsBytes(counted);
       await File('$path/riffbook-plain.pdf').writeAsBytes(plain);
     }
   });
+
+  test(
+    'A tie across adjacent bars in one system is a single complete arc',
+    () async {
+      const quarter = Rhythm.standard(4);
+      final song = Song(id: 'tie', title: 'Haltebogen', beats: 1)
+          .addMeasure(0)
+          .put(0, tabEvent(Beat.zero, quarter, string: 3, fret: 12))
+          .put(1, tabEvent(Beat.zero, quarter, string: 3, fret: 12));
+      final tied = song.toggleTie(1, song.measures[1].events.single);
+      final page = pageStreams(await buildTabPdf(tied)).single;
+      final arc = _connection.allMatches(page).single;
+      expect(arc[1], arc[2]);
+    },
+  );
 }

@@ -33,8 +33,11 @@ Tapping. Der Schalter „Zählzeiten“ blendet die Zählhilfe im Editor ein.
 Die Teilung gilt für den aktuell gewählten Schlag. Die Option
 „Teilungsschritt“ übernimmt die Länge eines Schritts. Die Schaltfläche für den
 PDF-Export speichert ein A4-Dokument mit dem Grundtempo. Im Exportdialog ist
-„Zählzeiten im PDF“ separat einstellbar. Das Übungstempo reicht
-von 25 bis 200 Prozent.
+„Zählzeiten im PDF“ separat einstellbar. Die App merkt sich die Auswahl
+unabhängig vom Editor. Die Zählzeiten erscheinen unter den Rhythmuszeichen,
+während die Position der Noten und die Seitenumbrüche gleich bleiben.
+Haltebögen werden am Anfang des nächsten Systems fortgeführt, auch über
+Seitenwechsel hinweg. Das Übungstempo reicht von 25 bis 200 Prozent.
 
 ## Prüfen
 

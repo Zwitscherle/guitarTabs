@@ -228,7 +228,7 @@ String? countAt(Song song, Measure measure, Beat position) {
   return index >= 0 && index < labels.length ? labels[index] : null;
 }
 
-/// Only occupied counting positions are materialized for print.
+/// The count labels at the printable grid positions of this measure.
 Map<Beat, String> measureCounts(Song song, Measure measure) {
   final result = <Beat, String>{};
   for (var beat = 0; beat < song.beats; beat++) {

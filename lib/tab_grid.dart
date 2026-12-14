@@ -379,10 +379,7 @@ class _ScorePainter extends CustomPainter {
     drawConnections(
       ink,
       notation.connections,
-      index,
-      Beat.zero,
-      null,
-      xAt,
+      (note) => note.measure == index ? xAt(note.event.start) : null,
       (string) => _headerHeight + (5.5 - string) * _stringHeight,
       -offset,
       time.length * _cellWidth - offset,
